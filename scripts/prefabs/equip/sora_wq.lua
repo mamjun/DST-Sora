@@ -59,20 +59,25 @@ local function OnLevelChange(inst,data)
    
 end
 local function attackfn(target,player)
+    -- A hit can replace the target before the weapon callback runs.
+    if target == nil or not target:IsValid() then return false end
     if not player.sorawqattack then return true end
     if target.components.freezable ~= nil then
         target.components.freezable:AddColdness(player.sorawqattack.ice)
-        target.components.freezable:SpawnShatterFX()
+        if not target:IsValid() then return false end
+        if target.components.freezable ~= nil then
+            target.components.freezable:SpawnShatterFX()
+        end
     end
     --SoraAPI.ExtDmg(player,target,player.sorawqattack.ice)
     if  player.components.health then
         player.components.health:DoDelta(player.sorawqattack.heal)
     end
-    return true
+    return target:IsValid()
 end
 local function onattack(inst, attacker, target)
     attacker.sorawqattack = {heal = inst.heal,ice=inst.ice}
-    attackfn(target,attacker)
+    if not attackfn(target,attacker) then return end
     attacker.components.combat:DoAreaAttack(target,inst.areaattack,inst,attackfn,"cryo",{"player", "companion","wall","sora2lm"})
 end
 local function onequip(inst, owner)
