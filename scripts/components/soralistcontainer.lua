@@ -31,7 +31,12 @@ WeGame平台: 穹の空 模组ID：workshop-2199027653598519351
 ]] --[[用于堆叠不可堆叠的物品
 ]] --
 local Say = SoraAPI.Say
+local StripSaveRecordPosition = require("utils/sorasaveposition").Strip
+
+local SAVE_VERSION = 1
+
 local com = Class(function(self, inst)
+    self.save_version = SAVE_VERSION
     self.inst = inst
     self.slots = {}
     --[[
@@ -479,6 +484,7 @@ function com:GiveItem(doer, item, slot)
     end
     local slotid = find or findnil
     local data = item:GetSaveRecord()
+    StripSaveRecordPosition(data)
     local srcdata = self.slots[slotid]
     if not srcdata then
         srcdata = {}
@@ -540,12 +546,24 @@ function com:IsSameData(data1, data2)
     end
     return true
 end
+local function mergeRecord(self, records, record)
+    local count = record.count or 1
+    for _, candidate in ipairs(records) do
+        if type(candidate) == "table" and self:IsSameData(candidate.data, record.data) then
+            candidate.count = (candidate.count or 1) + count
+            return
+        end
+    end
+    record.count = count
+    records[#records + 1] = record
+end
+
 -- 存入物品数据 慎用 建议只用于封装包裹 不会主动同步数据 未测试
 function com:GiveData(doer, sdata)
     if not (sdata and sdata.data) then
         return
     end
-    local prefab = sdata.prefab
+    local prefab = sdata.prefab or sdata.data.prefab
     local find = false
     local findnil = false
     for i = 1, self.maxslot do
@@ -563,14 +581,13 @@ function com:GiveData(doer, sdata)
         return false
     end
     local slotid = find or findnil
-    local data = sdata.data
+    StripSaveRecordPosition(sdata.data)
     local srcdata = self.slots[slotid]
     if not srcdata then
         srcdata = {}
         self.slots[slotid] = srcdata
     end
-    -- 不检测相同性 直接插入
-    table.insert(srcdata, sdata)
+    mergeRecord(self, srcdata, sdata)
     return true
 end
 -- 丢出所有物品
@@ -653,7 +670,8 @@ function com:OnSave()
     return {
         slots = self.slots,
         slotslast = self.slotslast,
-        version = 1
+        version = 1,
+        save_version = self.save_version
     }
 end
 
@@ -663,6 +681,22 @@ function com:OnLoad(data)
     end
     self.slots = data.slots or {}
     self.slotslast = data.slotslast or {}
+    self.save_version = data.save_version or 0
+    if self.save_version < SAVE_VERSION then
+        for slot, records in pairs(self.slots) do
+            local merged = {}
+            for _, record in pairs(records) do
+                if type(record) == "table" and type(record.data) == "table" then
+                    StripSaveRecordPosition(record.data)
+                    mergeRecord(self, merged, record)
+                else
+                    merged[#merged + 1] = record
+                end
+            end
+            self.slots[slot] = next(merged) and merged or nil
+        end
+        self.save_version = SAVE_VERSION
+    end
     self.isloading = true
     self.inst:DoTaskInTime(0, function()
         self.isloading = false

@@ -40,6 +40,7 @@ local function canshrink(target)
     end
 end
 -- require "config/debug"
+local StripSaveRecordPosition = require("utils/sorasaveposition").Strip
 local sorapacker = Class(function(self, inst)
     self.inst = inst
     self.canpackfn = canshrink
@@ -146,8 +147,10 @@ function sorapacker:Pack(target, doer, MustPack)
     if target and target.components.container and target.components.container:IsOpen() then
         target.components.container:Close()
     end
+    local item_record = target:GetSaveRecord()
+    StripSaveRecordPosition(item_record)
     self.item = {
-        item = target:GetSaveRecord(),
+        item = item_record,
         irreplaceable = target:HasTag("irreplaceable"),
         origin = TheWorld.meta.session_identifier,
         bank = bank or "",
@@ -216,6 +219,7 @@ end
 
 function sorapacker:OnLoad(data)
     if data and data.item then
+        StripSaveRecordPosition(data.item.item)
         self.item = data.item
         if not self.inst.components.named then
             self.inst:AddComponent("named")

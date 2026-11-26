@@ -120,7 +120,9 @@ end
 function json.decode(s, startPos)
     startPos = startPos and startPos or 1
     startPos = decode_scanWhitespace(s, startPos)
-    assert(startPos <= string.len(s), 'Unterminated JSON encoded object found at position in [' .. s .. ']')
+    if startPos > #s then
+        error('Unterminated JSON input at position ' .. startPos .. ' (length ' .. #s .. ')')
+    end
     local curChar = string.sub(s, startPos, startPos)
     -- Object
     if curChar == '{' then
@@ -165,8 +167,9 @@ end
 function decode_scanArray(s, startPos)
     local array = {} -- The return value
     local stringLen = string.len(s)
-    assert(string.sub(s, startPos, startPos) == '[',
-        'decode_scanArray called but array does not start at position ' .. startPos .. ' in string:\n' .. s)
+    if string.sub(s, startPos, startPos) ~= '[' then
+        error('Expected JSON array at position ' .. startPos .. ' (length ' .. stringLen .. ')')
+    end
     startPos = startPos + 1
     -- Infinite loop for array elements
     local index = 1
@@ -254,8 +257,9 @@ function decode_scanObject(s, startPos)
     local object = {}
     local stringLen = string.len(s)
     local key, value
-    assert(string.sub(s, startPos, startPos) == '{',
-        'decode_scanObject called but object does not start at position ' .. startPos .. ' in string:\n' .. s)
+    if string.sub(s, startPos, startPos) ~= '{' then
+        error('Expected JSON object at position ' .. startPos .. ' (length ' .. stringLen .. ')')
+    end
     startPos = startPos + 1
     repeat
         startPos = decode_scanWhitespace(s, startPos)
@@ -299,6 +303,8 @@ setmetatable(escapeSequences, {
 })
 -- END SoniEx2
 
+local stringBoundaries = { ['"'] = '["\\]', ["'"] = "['\\]" }
+
 --- Scans a JSON string from the opening inverted comma or single quote to the
 -- end of the string.
 -- Returns the string extracted as a Lua string,
@@ -310,21 +316,26 @@ setmetatable(escapeSequences, {
 function decode_scanString(s, startPos)
     assert(startPos, 'decode_scanString(..) called without start position')
     local startChar = string.sub(s, startPos, startPos)
-    -- START SoniEx2
-    -- PS: I don't think single quotes are valid JSON
-    assert(startChar == [["]] or startChar == [[']], 'decode_scanString called for a non-string')
-    -- assert(startPos, "String decoding failed: missing closing " .. startChar .. " for string at position " .. oldStart)
-    local t = {}
-    local i, j = startPos, startPos
-    while string.find(s, startChar, j + 1) ~= j + 1 do
-        local oldj = j
-        i, j = string.find(s, "\\.", j + 1)
-        local x, y = string.find(s, startChar, oldj + 1)
-        if not i or x < i then
-            i, j = x, y - 1
+    local boundary = stringBoundaries[startChar]
+    assert(boundary, 'decode_scanString called for a non-string')
+    local pos = startPos + 1
+    local t
+    while true do
+        local i = string.find(s, boundary, pos)
+        if not i then
+            error('Missing closing quote for JSON string at position ' .. startPos)
         end
-        table.insert(t, string.sub(s, oldj + 1, i - 1))
-        if string.sub(s, i, j) == "\\u" then
+        local chunk = string.sub(s, pos, i - 1)
+        if string.sub(s, i, i) == startChar then
+            if not t then return chunk, i + 1 end
+            t[#t + 1] = chunk
+            return table.concat(t), i + 1
+        end
+        t = t or {}
+        t[#t + 1] = chunk
+        local j = i + 1
+        local escape = string.sub(s, i, j)
+        if escape == "\\u" then
             local a = string.sub(s, j + 1, j + 4)
             j = j + 4
             local n = tonumber(a, 16)
@@ -346,15 +357,10 @@ function decode_scanString(s, startPos)
             end
             table.insert(t, x)
         else
-            table.insert(t, escapeSequences[string.sub(s, i, j)])
+            table.insert(t, escapeSequences[escape])
         end
+        pos = j + 1
     end
-    table.insert(t, string.sub(j, j + 1))
-    assert(string.find(s, startChar, j + 1),
-        "String decoding failed: missing closing " .. startChar .. " at position " .. j .. "(for string at position " ..
-            startPos .. ")")
-    return table.concat(t, ""), j + 2
-    -- END SoniEx2
 end
 
 --- Scans a JSON string skipping all whitespace from the current start position.
