@@ -171,8 +171,10 @@ end
 RegisterInventoryItemAtlas("images/inventoryimages/"..name..".xml",name..".tex")
 STRINGS.NAMES.SORA_SHOUBAN_ITEM = "穹の手办"
 
-SoraAPI.MakeItemSkinDefaultData(name, {"images/inventoryimages/"..name..".xml", name},
-    {name, name,'idle',true})
+local defaultimage = {"images/inventoryimages/"..name..".xml", name}
+local defaultanim = {name, name, "idle", true}
+SoraAPI.MakeItemSkinDefaultData(name, defaultimage, defaultanim)
+SoraAPI.MakeItemSkinDefaultData(name.."_item", defaultimage, defaultanim)
 
 local function MakeSkin(skinskin, skinname,free)
     local skin = name .."_"..skinskin
@@ -206,6 +208,10 @@ MakeSkin("ly","流萤")
 
 MakeSkin("hd","凤凰如梦")
 MakeSkin("hd2","凤凰似幻")
+
+MakeSkin("yxyc", "雨巷邮差")
+MakeSkin("tccm", "偷吃草莓")
+MakeSkin("mwwx", "猫窝午休")
 return Prefab(name, fn, assets),
     Prefab(name.."_item", item_fn, assets),
     MakePlacer(name.."_placer", name,name, "idle"),

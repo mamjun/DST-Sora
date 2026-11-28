@@ -45,24 +45,45 @@ local com = Class(function(self, inst)
     self.inst:DoTaskInTime(0, function()
         self:Init()
     end)
+    inst:ListenForEvent("onputininventory", function()
+        self:RestoreItemState()
+    end)
     inst:AddComponent("deployable")
     inst:AddTag("usedeploystring")
     inst.components.deployable.Deploy = function(s, pos, doer, rot)
-        if not self:ChangToNoItem(doer, pos) then
-            if pos then
-                inst.Transform:SetPosition(pos:Get())
-            end
-        end
-        return true
+        return self:ChangToNoItem(doer, pos)
     end
     inst.components.deployable:SetDeploySpacing(1)
 end)
 function com:Init()
-    if self.isitem and not self.inst.components.inventoryitem.canbepickedup then
-        self:ChangToItem()
-    elseif not self.isitem and self.inst.components.inventoryitem.canbepickedup then
+    -- 入库后的归属优先于旧存档中的部署态，不通过 OnDropped 清除 owner。
+    local inventoryitem = self.inst.components.inventoryitem
+    if inventoryitem.owner ~= nil then
+        self:RestoreItemState()
+    elseif self.isitem then
+        if self.givetask == nil then
+            self:RestoreItemState()
+        end
+    elseif inventoryitem.canbepickedup then
         self:ChangToNoItem()
     end
+end
+function com:CancelGiveTask()
+    if self.givetask ~= nil then
+        self.givetask:Cancel()
+        self.givetask = nil
+    end
+end
+function com:RestoreItemState()
+    self:CancelGiveTask()
+    self.isitem = true
+    local inst = self.inst
+    inst.components.inventoryitem.canbepickedup = true
+    if inst.components.container then
+        inst.components.container:Close()
+        inst.components.container.canbeopened = true
+    end
+    inst.AnimState:PlayAnimation(self.itemanim)
 end
 function com:AddOwnerTags(tags)
     for k, v in pairs(type(tags) == "table" and tags or {tags}) do
@@ -84,16 +105,22 @@ function com:IsOwner(doer)
     return false
 end
 function com:ChangToItem(doer)
+    local inst = self.inst
+    if inst.components.inventoryitem.owner ~= nil or inst.entity:GetParent() ~= nil or inst:IsInLimbo() then
+        return false
+    end
     if doer then
         if not self:IsOwner(doer) then
-            return Say(doer, "我无法操作这个")
+            Say(doer, "我无法操作这个")
+            return false
         end
         if self.isitem then
-            return Say(doer, "这个已经收起来了")
+            Say(doer, "这个已经收起来了")
+            return false
         end
     end
+    self:CancelGiveTask()
     self.isitem = true
-    local inst = self.inst
 
     inst:PushEvent("soratoitem", {
         doer = doer
@@ -104,13 +131,16 @@ function com:ChangToItem(doer)
     end
     inst.AnimState:PlayAnimation(self.toitemanim)
     inst.AnimState:PushAnimation(self.itemanim)
-    inst:DoTaskInTime(self.givetime, function()
-        if inst:IsValid() then
+    self.givetask = inst:DoTaskInTime(self.givetime, function()
+        self.givetask = nil
+        if inst:IsValid() and self.isitem then
             inst.components.inventoryitem.canbepickedup = true
             if inst.components.container then
                 inst.components.container.canbeopened = true
             end
-            if doer and doer:IsValid() then
+            -- 等待期间若已被其他途径收取，不再交给原操作者。
+            if inst.components.inventoryitem.owner == nil and inst.entity:GetParent() == nil and
+                not inst:IsInLimbo() and doer and doer:IsValid() and doer.components.inventory then
                 doer.components.inventory:GiveItem(inst)
             end
         end
@@ -118,25 +148,36 @@ function com:ChangToItem(doer)
     if self.onitem then
         self.onitem(inst, doer)
     end
+    return true
 end
 function com:ChangToNoItem(doer, pos)
+    local inst = self.inst
+    -- 正常 DEPLOY 已先 RemoveItem；仍在容器中的实体不能直接 OnDropped。
+    if inst.components.inventoryitem.owner ~= nil or inst.entity:GetParent() ~= nil or inst:IsInLimbo() then
+        return false
+    end
     if doer then
         if not self:IsOwner(doer) then
-            return Say(doer, "我无法操作这个")
+            Say(doer, "我无法操作这个")
+            return false
         end
         if not self.isitem then
-            return Say(doer, "这个需要先收起来")
+            Say(doer, "这个需要先收起来")
+            return false
         end
     end
+    self:CancelGiveTask()
     self.isitem = false
-    local inst = self.inst
     inst.components.inventoryitem:OnDropped()
     inst.components.inventoryitem.canbepickedup = false
     if inst.components.container then
         inst.components.container:Close()
+        inst.components.container.canbeopened = true
     end
-    if (pos and doer) then
+    if pos then
         inst.Transform:SetPosition(pos:Get())
+    end
+    if pos and doer then
         inst:PushEvent("soratonoitem", {
             doer = doer
         })
@@ -146,6 +187,7 @@ function com:ChangToNoItem(doer, pos)
     if self.onnoitem then
         self.onnoitem(inst, doer, pos)
     end
+    return true
 end
 function com:OnSave()
     return {

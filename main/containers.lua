@@ -805,7 +805,10 @@ local function SoraPotPickup(player, inst)
 
     local container = inst.components.container
     local portable = inst.components.soraportable
-    if container == nil or portable == nil or not container:IsOpenedBy(player) then
+    local inventoryitem = inst.components.inventoryitem
+    if container == nil or portable == nil or inventoryitem == nil or portable.isitem or
+        inventoryitem.owner ~= nil or inst.entity:GetParent() ~= nil or inst:IsInLimbo() or
+        not container:IsOpenedBy(player) then
         return
     end
 
