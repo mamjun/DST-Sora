@@ -521,7 +521,7 @@ local oldLoadoutSelectCtor = LoadoutSelect._ctor
 LoadoutSelect._ctor = function(self, ...)
     local old_contains = GLOBAL.table.contains
     GLOBAL.table.contains = function(t, v, ...)
-        if t == DST_CHARACTERLIST and skincharacters[v] then
+        if t == GLOBAL.DST_CHARACTERLIST and skincharacters[v] then
             return true
         end
         return old_contains(t, v, ...)
