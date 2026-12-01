@@ -586,6 +586,10 @@ local function fn()
     inst.components.health.Kill = function()
         return 0
     end
+    inst.components.health.SetMaxHealth = function()
+        return 0
+    end
+    
     inst:DoPeriodicTask(1, function(inst)
         if inst:IsAsleep() then
             return

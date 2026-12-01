@@ -155,19 +155,18 @@ local function onsave(inst, data)
     data.bxnum = inst.bxnum
 end
 
-local WINGMESH_SKIN = "sorabag_jrxy"
-local WING_FX_PREFABS = {
-    "sora_wingbag_draft_front_fx",
-    "sora_wingbag_draft_side_fx",
-    "sora_wingbag_draft_back_fx",
-    "sora_wingbag_draft_back_alt2_fx"
+local LINKED_WING_SKIN = "sorabag_jrxy"
+local WING_FX_PREFIX = {
+    sorabag_jrxy = "sora_wingbag_draft_",
+    sorabag_xtyh = "sorabag_xtyh_",
 }
+local WING_DIRECTIONS = { "front", "side", "back", "back_alt2" }
 
-local function IsWingMeshSkin(inst)
+local function GetWingMeshSkin(inst)
     if inst._sorabag_wingmesh_skin ~= nil then
         return inst._sorabag_wingmesh_skin
     end
-    return inst.skinname == WINGMESH_SKIN
+    return WING_FX_PREFIX[inst.skinname] and inst.skinname
 end
 
 local function GetWingMeshOwner(inst)
@@ -207,12 +206,13 @@ local function DeactivateWingMesh(inst)
 
     inst._sorabag_wing_fx = nil
     inst._sorabag_wingmesh_owner = nil
+    inst._sorabag_active_wing_skin = nil
 end
 
-local function CreateWingFx(inst)
+local function CreateWingFx(skinname)
     local fx_list = {}
-    for _, prefab_name in ipairs(WING_FX_PREFABS) do
-        local fx = SpawnPrefab(prefab_name)
+    for _, direction in ipairs(WING_DIRECTIONS) do
+        local fx = SpawnPrefab(WING_FX_PREFIX[skinname] .. direction .. "_fx")
         if fx ~= nil then
             table.insert(fx_list, fx)
         end
@@ -225,7 +225,8 @@ local function ActivateWingMesh(inst, owner)
         return
     end
 
-    if inst._sorabag_wingmesh_owner == owner and inst._sorabag_wing_fx ~= nil then
+    local skinname = GetWingMeshSkin(inst) or LINKED_WING_SKIN
+    if inst._sorabag_wingmesh_owner == owner and inst._sorabag_active_wing_skin == skinname and inst._sorabag_wing_fx ~= nil then
         owner.AnimState:ClearOverrideSymbol("swap_body_backback")
         owner.AnimState:Hide("swap_body_backback")
         return
@@ -238,13 +239,14 @@ local function ActivateWingMesh(inst, owner)
     owner.AnimState:ClearOverrideSymbol("swap_body_backback")
     owner.AnimState:Hide("swap_body_backback")
     inst._sorabag_wingmesh_owner = owner
+    inst._sorabag_active_wing_skin = skinname
 
     if not TheWorld.ismastersim then
         return
     end
 
     if inst._sorabag_wing_fx == nil then
-        inst._sorabag_wing_fx = CreateWingFx(inst)
+        inst._sorabag_wing_fx = CreateWingFx(skinname)
     end
 
     for _, fx in ipairs(inst._sorabag_wing_fx) do
@@ -270,8 +272,8 @@ local function ActivateWingMesh(inst, owner)
     end
 end
 
-local function OnWingMeshSkinInit(inst)
-    inst._sorabag_wingmesh_skin = true
+local function OnWingMeshSkinInit(inst, skinname)
+    inst._sorabag_wingmesh_skin = skinname
     local owner = GetWingMeshOwner(inst)
     if owner ~= nil then
         ActivateWingMesh(inst, owner)
@@ -299,7 +301,7 @@ local function onfind(inst, owner)
 
     if linked_bag == nil then
         inst.sora2bag = true
-        if IsWingMeshSkin(inst) then
+        if GetWingMeshSkin(inst) then
             ActivateWingMesh(inst, owner)
         elseif inst.skinname then
             DeactivateWingMesh(inst)
@@ -351,7 +353,7 @@ local function onequip(inst, owner)
         end)
         return
     end
-    if IsWingMeshSkin(inst) then
+    if GetWingMeshSkin(inst) then
         ActivateWingMesh(inst, owner)
     elseif inst.skinname then
         DeactivateWingMesh(inst)
@@ -536,19 +538,22 @@ end
 ]] --
 
 SoraAPI.MakeItemSkinDefaultData("sorabag", {}, {nil,nil,'idle',true})
-SoraAPI.MakeItemSkin("sorabag", WINGMESH_SKIN, {
-    name = "金蕊曦羽",
-    atlas = "images/inventoryimages/sorabag_jrxy.xml",
-    image = "sorabag_jrxy",
-    build = "sorabag_jrxy",
-    bank = "sorabag_jrxy",
-    anim = "idle",
-    animloop = true,
-    checkfn = SoraAPI.SoraSkinCheckFn,
-    checkclientfn = SoraAPI.SoraSkinCheckClientFn,
-    init_fn = OnWingMeshSkinInit,
-    clear_fn = OnWingMeshSkinClear
-})
+local function RegisterWingSkin(skinname, display_name)
+    SoraAPI.MakeItemSkin("sorabag", skinname, {
+        name = display_name,
+        atlas = "images/inventoryimages/" .. skinname .. ".xml",
+        image = skinname,
+        build = skinname,
+        bank = skinname,
+        anim = "idle",
+        animloop = true,
+        checkfn = SoraAPI.SoraSkinCheckFn,
+        checkclientfn = SoraAPI.SoraSkinCheckClientFn,
+        init_fn = function(inst) OnWingMeshSkinInit(inst, skinname) end,
+        clear_fn = OnWingMeshSkinClear,
+    })
+end
+RegisterWingSkin(LINKED_WING_SKIN, "金蕊曦羽")
 SoraAPI.MakeItemSkin("sorabag", "sorabag_sd", {
     name = "圣诞双子",
     atlas = "images/inventoryimages/sorabag_sd.xml",
@@ -613,6 +618,8 @@ SoraAPI.MakeItemSkin("sorabag", tname, {
 })
 SoraAPI.MakeAssetTable(tname,assets)
 SoraAPI.MakeSkinNameMap("sora_yhjd","sorabag_yhjd")
+RegisterWingSkin("sorabag_xtyh", "星图夜航")
+SoraAPI.MakeAssetTable("sorabag_xtyh", assets)
 return Prefab("sorabag", fn, assets)
 -- ,Prefab("soralight", soralightfn)
 

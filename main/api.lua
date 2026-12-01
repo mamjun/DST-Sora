@@ -223,12 +223,16 @@ GLOBAL.SoraGetImage = SoraGetImage
 -- 弹出消息
 local messages = {}
 local PopupDialogScreen = require "screens/redux/popupdialog"
-function SoraPushPopupDialog(title, message, button, fn)
+local function canShowPopupDialog()
+    if not TheFrontEnd then return false end
+    local lobby = TheFrontEnd:GetOpenScreenOfType("LobbyScreen")
+    if lobby then return not lobby.soraLeavingForGame end
+    return ThePlayer and ThePlayer.HUD and ThePlayer.HUD.controls
+end
 
+-- 已打开的交互窗口直接显示等待弹窗，以便请求完成时按句柄关闭。
+local function makePopupDialog(title, message, button, fn)
     title = title or "小穹的温馨提示"
-    if not (ThePlayer and ThePlayer.HUD and ThePlayer.HUD.controls) then
-        table.insert(messages, {title, message, button, fn})
-    end
     local buttonstr = button or STRINGS.UI.POPUPDIALOG.OK
     local scr
     local function doclose()
@@ -260,23 +264,78 @@ function SoraPushPopupDialog(title, message, button, fn)
         }})
     end
 
-    TheFrontEnd:PushScreen(scr)
-    local screen = TheFrontEnd:GetActiveScreen()
-    if screen then
-        screen:Enable()
-    end
     return scr
 end
-AddClassPostConstruct("widgets/controls", function(self)
-    self.inst:DoTaskInTime(3, function()
-        if next(messages) then
-            for k, v in pairs(messages) do
-                SoraPushPopupDialog(unpack(v))
+
+-- 可以从选人页打开的皮肤窗口随所属大厅退场。
+function PushSkinScreen(screen)
+    local lobby = TheFrontEnd:GetOpenScreenOfType("LobbyScreen")
+    if lobby and lobby.soraLeavingForGame then
+        screen:OnDestroy()
+        return
+    end
+    screen.soraSkinLobby = lobby
+    TheFrontEnd:PushScreen(screen)
+    return screen
+end
+
+function ShowPopupDialogNow(title, message, button, fn)
+    return PushSkinScreen(makePopupDialog(title, message, button, fn))
+end
+
+-- 队列只保留构造函数，HUD 就绪后用新窗口展示未确认的消息或奖励。
+function ShowSkinNotice(makeScreen)
+    if not canShowPopupDialog() then
+        messages[#messages + 1] = makeScreen
+        return
+    end
+    local screen = makeScreen()
+    screen.soraReplayNotice = makeScreen
+    return PushSkinScreen(screen)
+end
+
+function SoraPushPopupDialog(title, message, button, fn)
+    return ShowSkinNotice(function() return makePopupDialog(title, message, button, fn) end)
+end
+
+local function flushPopupMessages()
+    if #messages == 0 or not canShowPopupDialog() then return end
+    local pending = messages
+    messages = {}
+    for _, makeScreen in ipairs(pending) do
+        ShowSkinNotice(makeScreen)
+    end
+end
+
+if not TheNet:IsDedicated() then
+    AddClassPostConstruct("screens/redux/lobbyscreen", function(lobby)
+        local startGame = lobby.cb
+        if not startGame then return end
+        lobby.cb = function(...)
+            lobby.soraLeavingForGame = true
+            -- doSpawn 会弹出栈顶。倒计时也能直接进服，要先收起大厅的皮肤窗口。
+            local stack = TheFrontEnd.screenstack
+            for i = #stack, 1, -1 do
+                local screen = stack[i]
+                if screen == lobby then break end
+                if screen.soraSkinLobby == lobby then
+                    if screen.soraReplayNotice then
+                        table.insert(messages, 1, screen.soraReplayNotice)
+                    end
+                    TheFrontEnd:PopScreen(screen)
+                end
             end
-            messages = {}
+            return startGame(...)
         end
     end)
-end)
+    AddSimPostInit(function()
+        TheWorld:ListenForEvent("entercharacterselect", flushPopupMessages)
+        flushPopupMessages()
+    end)
+    AddClassPostConstruct("widgets/controls", function(self)
+        self.inst:DoStaticTaskInTime(3, flushPopupMessages)
+    end)
+end
 GLOBAL.SoraPushPopupDialog = SoraPushPopupDialog
 
 GLOBAL.SoraCD = function(ti, real) -- 内置CD

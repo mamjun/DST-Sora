@@ -1019,10 +1019,33 @@ function com:UpdateIce()
         self:SetUI('ice', k, work)
     end
 end
+local function CloseAndDropContainedPot(pot, container, opener)
+    local item = pot.components.inventoryitem
+    local holder = item:GetGrandOwner()
+    local origin = holder:HasTag("pocketdimension_container") and opener or holder
+    local pos = origin:GetPosition()
+    pot.components.container:Close()
+
+    local slot = item.owner == container.inst and container:GetItemSlot(pot)
+    if slot and not item.islockedinslot and container:RemoveItemBySlot(slot) == pot then
+        pot.Transform:SetPosition(pos:Get())
+        item:OnDropped(false)
+        pot.prevcontainer = nil
+        pot.prevslot = nil
+        container.inst:PushEvent("dropitem", {item = pot})
+    end
+end
+
 function com:UpdatePower()
     if self.con:IsOpen() then
         for doer in pairs(self.con.openlist) do
             if doer:IsValid() and doer:HasTag("player") and not doer:HasTag("sora") then
+                local owner = self.inst.components.inventoryitem.owner
+                if owner and owner.components.container then
+                    -- 接过装锅容器的玩家可能被登记为打开者，关锅后跳过本次处罚。
+                    CloseAndDropContainedPot(self.inst, owner.components.container, doer)
+                    break
+                end
                 c_despawn(doer)
             end
         end

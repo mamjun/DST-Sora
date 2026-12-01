@@ -1,9 +1,4 @@
-local assets =
-{
-    Asset("ANIM", "anim/sora_jrxy.zip"),
-}
-
-local function MakeWingFx(name, animation, direction, source_frame, source_frame_end)
+local function MakeWingFx(name, build, assets, animation, direction, source_frame, source_frame_end)
     local function fn()
         local inst = CreateEntity()
 
@@ -13,8 +8,8 @@ local function MakeWingFx(name, animation, direction, source_frame, source_frame
         inst.entity:AddNetwork()
 
         inst.Transform:SetNoFaced()
-        inst.AnimState:SetBank("sorabag_jrxy")
-        inst.AnimState:SetBuild("sorabag_jrxy")
+        inst.AnimState:SetBank(build)
+        inst.AnimState:SetBuild(build)
         inst.AnimState:PlayAnimation(animation, true)
         inst.AnimState:SetFinalOffset(1)
 
@@ -42,28 +37,19 @@ local function MakeWingFx(name, animation, direction, source_frame, source_frame
     return Prefab(name, fn, assets)
 end
 
-return MakeWingFx(
-        "sora_wingbag_draft_front_fx",
-        "idle_loop_1",
-        "front",
-        9
-    ),
-    MakeWingFx(
-        "sora_wingbag_draft_side_fx",
-        "idle_loop_2",
-        "side",
-        10
-    ),
-    MakeWingFx(
-        "sora_wingbag_draft_back_fx",
-        "idle_loop_3",
-        "back",
-        6,
-        8
-    ),
-    MakeWingFx(
-        "sora_wingbag_draft_back_alt2_fx",
-        "idle_loop_3",
-        "back_alt2",
-        11
-    )
+local prefabs = {}
+local function AddWingFxSet(prefix, build, archive)
+    local assets = { Asset("ANIM", archive) }
+    local function AddDirection(direction, animation, first_frame, last_frame)
+        table.insert(prefabs, MakeWingFx(prefix .. direction .. "_fx", build, assets,
+            animation, direction, first_frame, last_frame))
+    end
+    AddDirection("front", "idle_loop_1", 9)
+    AddDirection("side", "idle_loop_2", 10)
+    AddDirection("back", "idle_loop_3", 6, 8)
+    AddDirection("back_alt2", "idle_loop_3", 11)
+end
+
+AddWingFxSet("sora_wingbag_draft_", "sorabag_jrxy", "anim/sora_jrxy.zip")
+AddWingFxSet("sorabag_xtyh_", "sorabag_xtyh", "anim/sorabag_xtyh.zip")
+return unpack(prefabs)
