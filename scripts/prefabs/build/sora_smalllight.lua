@@ -105,6 +105,7 @@ MakeSkin("wsqy","小幽宁")
 MakeSkin("jj","僵僵")
 MakeSkin("lantern","莲叶东")
 MakeSkin("yh","樱华绝代")
+MakeSkin("qq","啾啾")
 
 SoraAPI.MakeSkinNameMap("sora_lantern_yh","sora_smalllight_yh")
 SoraAPI.MakeSkinNameMap("sora_lantern","sora_smalllight_lantern")

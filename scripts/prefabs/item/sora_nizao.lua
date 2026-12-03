@@ -200,6 +200,8 @@ local function onuse(inst, doer)
             TheSim:ReskinEntity(cat.GUID, cat.skinname, "sora_lightflier_cat_tjzz", nil, nil)
         elseif inst.skinname == "sora_lightflier_wsqy" then
             TheSim:ReskinEntity(cat.GUID, cat.skinname, "sora_lightflier_cat_wsqy", nil, nil)
+        elseif inst.skinname == "sora_lightflier_ybcm" then
+            TheSim:ReskinEntity(cat.GUID, cat.skinname, "sora_lightflier_cat_ybcm", nil, nil)
         end
         local save = inst.components.sorasavecmp:GetSave("cat")
         if save and save.data then
@@ -451,6 +453,28 @@ SoraAPI.MakeAssetTable("sora_lightflier_tjzz", lightasset)
 
 SoraAPI.MakeSkinNameMap("sora_lightflier_wsqy", "sora_lightflier_cat_wsqy")
 SoraAPI.MakeAssetTable("sora_lightflier_wsqy", lightasset)
+
+local fishbag_skin = "sora_lightflier_ybcm"
+local fishbag_cat_skin = "sora_lightflier_cat_ybcm"
+local function MakeFishbagSkin(prefab, skin, anim)
+    SoraAPI.MakeItemSkin(prefab, skin, {
+        name = "鱼包藏喵",
+        atlas = "images/inventoryimages/" .. fishbag_skin .. ".xml",
+        image = fishbag_skin,
+        build = fishbag_skin,
+        bank = fishbag_skin,
+        anim = anim,
+        animloop = true,
+        basebuild = "lightflier",
+        basebank = "lightflier",
+        checkfn = SoraAPI.SoraSkinCheckFn,
+        checkclientfn = SoraAPI.SoraSkinCheckClientFn
+    })
+end
+MakeFishbagSkin("sora_lightflier", fishbag_skin, "sleep_loop")
+MakeFishbagSkin("sora_lightflier_cat", fishbag_cat_skin, "walk_loop")
+SoraAPI.MakeSkinNameMap(fishbag_skin, fishbag_cat_skin)
+SoraAPI.MakeAssetTable(fishbag_skin, lightasset)
 
 local assets = {Asset("ANIM", "anim/sign_home.zip"), Asset("ANIM", "anim/sora_sign_myy.zip"),
                 Asset("ANIM", "anim/ui_board_5x3.zip"), Asset("MINIMAP_IMAGE", "sign"),
