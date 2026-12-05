@@ -84,11 +84,11 @@ end
 function com:CreateItem(prefab,skin)
     local item = SpawnPrefab(prefab,skin)
     if not item then
-        return
+        return false
     end
     if not item.components.soraitemcontrol then
         item:Remove()
-        return
+        return false
     end
     local itemc = item.components.soraitemcontrol
     if itemc.tags then
@@ -111,7 +111,7 @@ function com:CreateItem(prefab,skin)
     elseif item.Transform then 
         item.Transform:SetPosition(pos:Get())
     end
-
+    return true
 end
 function com:RemoveByTag(tag)
     local toremove = {}
