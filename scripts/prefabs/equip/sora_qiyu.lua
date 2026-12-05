@@ -28,99 +28,161 @@ WeGame平台: 穹の空 模组ID：workshop-2199027653598519351
 3,严禁直接修改本mod内文件后二次发布。
 4,从本mod内提前的源码请保留版权信息,并且禁止加密、混淆。 
 如确实需要加密以保护其他文件,请额外放置一份 后缀为.lua.src 或者.txt的源代码。
-]] local assets = {}
-local name = "sora_qiyu"
-SoraAPI.MakeAssetTable(name, assets)
-local function onequip(inst, owner)
+]]
+local function equip_butterfly(inst, owner)
 
-    owner.AnimState:OverrideSymbol("swap_object", inst.skinname or name, name)
+    owner.AnimState:OverrideSymbol("swap_object", inst.skinname or inst.prefab, "swap_object")
     owner.AnimState:Show("ARM_carry")
     owner.AnimState:Hide("ARM_normal")
+    if inst.swapfx then
+        inst.swapfx:Remove()
+        inst.swapfx = nil
+    end
+    inst.swapfx = SpawnPrefab(inst.prefab .. "_fx")
+    inst.swapfx.entity:SetParent(owner.entity)
+    inst.swapfx.entity:AddFollower()
+    inst.swapfx.Follower:FollowSymbol(owner.GUID, "swap_object", 0, -260, 0)
 end
 
-local function onunequip(inst, owner)
+local function unequip_butterfly(inst, owner)
     owner.AnimState:Hide("ARM_carry")
     owner.AnimState:Show("ARM_normal")
+    if inst.swapfx then
+        inst.swapfx:Remove()
+        inst.swapfx = nil
+    end
 end
 
-local function fn()
+local function fxfn()
     local inst = CreateEntity()
     local trans = inst.entity:AddTransform()
     local anim = inst.entity:AddAnimState()
     MakeInventoryPhysics(inst)
     inst.entity:AddNetwork()
-    inst:AddTag("aquatic")
-    inst:AddTag("waterproofer")
-    anim:SetBank(name)
-    anim:SetBuild(name)
-    anim:PlayAnimation("idle", true)
-    inst:AddComponent("soratwoface")
+    inst.AnimState:SetSortOrder(3)
+    inst:AddTag("FX")
+    inst:AddTag("NOCLICK")
+    inst:AddTag("NOBLOCK")
+    anim:SetBank("sora_dieyu")
+    anim:SetBuild("sora_dieyu")
+    anim:PlayAnimation("swap_fx", true)
     if not TheWorld.ismastersim then
         return inst
     end
-
-    inst:AddComponent("inspectable")
-    inst.components.inspectable:SetDescription([[修理雨伞~修理雨伞~修理雨伞~]])
-    inst:AddComponent("inventoryitem")
-    inst.components.inventoryitem.atlasname = "images/inventoryimages/" .. name .. ".xml"
-    inst.components.inventoryitem.imagename = name
-    inst:AddComponent("waterproofer")
-    inst.components.waterproofer:SetEffectiveness(1)
-    inst:AddComponent("equippable")
-    inst.components.equippable:SetOnEquip(onequip)
-    inst.components.equippable:SetOnUnequip(onunequip)
-    inst.components.equippable.walkspeedmult = 1.25
-    inst.components.equippable.insulated = true
-    inst:AddComponent("weapon")
-    inst.components.weapon:SetDamage(17)
-    inst.components.weapon:SetRange(1)
-    -- 保温
-    inst:AddComponent("soraitem")
-    inst.components.soraitem:SetBind(true)
-    inst:AddComponent("soraitemcontrol")
-    inst.components.soraitemcontrol.tags = {"sora_yingyu"}
-    inst:AddComponent("insulator")
-    inst.components.insulator:SetInsulation(120)
-    inst:DoPeriodicTask(1, function()
-        local owner = inst.components.inventoryitem:GetGrandOwner()
-        if not owner then
-            return
-        end
-        if owner.components.temperature then
-            local temp = owner.components.temperature.current
-            local wtemp = TheWorld.state.temperature or 0
-            if wtemp > 50 then 
-                inst.components.insulator:SetSummer()
-            elseif wtemp < 20 then 
-                inst.components.insulator:SetWinter()
-            elseif (temp - wtemp > 5) then
-                inst.components.insulator:SetSummer()
-            elseif (temp - wtemp < -5) then
-                inst.components.insulator:SetWinter()
-            else
-                inst.components.insulator:SetSummer()
-            end
-        end
-    end)
     return inst
 end
 
-local skin  = SoraAPI.MakeItemSkin(name, name, {
-    name = "祈雨",
-    atlas = "images/inventoryimages/"..name..".xml",
-    image = name,
-    build = name,
-    bank = name,
-    checkfn =  SoraAPI.SoraSkinCheckFn,
-    dontload=true,
-    checkclientfn =  SoraAPI.SoraSkinCheckClientFn 
-})
-skin.fn = fn 
-skin.is_skin = false
-skin.assets = assets
-SoraAPI.MakeItemSkinDefaultImage(name, "images/inventoryimages/"..name..".xml", name)
-RegisterInventoryItemAtlas("images/inventoryimages/"..name..".xml", name..".tex")
-STRINGS.NAMES[name:upper()] ="祈雨"
-STRINGS.CHARACTERS.GENERIC.DESCRIBE[name:upper()] = "修理雨伞~修理雨伞~修理雨伞~"
+local function update_insulation(inst)
+    local owner = inst.components.inventoryitem:GetGrandOwner()
+    if not (owner and owner.components.temperature) then
+        return
+    end
+    local world_temp = TheWorld.state.temperature or 0
+    local delta = owner.components.temperature.current - world_temp
+    local insulation = inst.components.insulator
+    if world_temp > 50 then
+        insulation:SetSummer()
+    elseif world_temp < 20 or delta < -5 then
+        insulation:SetWinter()
+    else
+        insulation:SetSummer()
+    end
+end
 
-return skin
+local function unequip(inst, owner)
+    owner.AnimState:Hide("ARM_carry")
+    owner.AnimState:Show("ARM_normal")
+end
+
+local function make_parasol(name, display_name, description, options)
+    local atlas = "images/inventoryimages/" .. name .. ".xml"
+    local assets = SoraAPI.MakeAssetTable(name)
+    if options.hand_build then
+        table.insert(assets, Asset("ANIM", "anim/" .. options.hand_build .. ".zip"))
+    end
+    STRINGS.NAMES[name:upper()] = display_name
+    STRINGS.CHARACTERS.GENERIC.DESCRIBE[name:upper()] = description
+
+    local function equip(inst, owner)
+        local build = inst.skinname or name
+        local symbol = options.symbol or "swap_object"
+        if options.hand_build and (build == name or build == "") then
+            build = options.hand_build
+            symbol = "swap_object"
+        end
+        owner.AnimState:OverrideSymbol("swap_object", build, symbol)
+        owner.AnimState:Show("ARM_carry")
+        owner.AnimState:Hide("ARM_normal")
+    end
+
+    local function fn()
+        local inst = CreateEntity()
+        inst.entity:AddTransform()
+        inst.entity:AddAnimState()
+        MakeInventoryPhysics(inst)
+        inst.entity:AddNetwork()
+        inst:AddTag("waterproofer")
+        inst:AddTag("meteor_protection")
+        inst.AnimState:SetBank(name)
+        inst.AnimState:SetBuild(name)
+        inst.AnimState:PlayAnimation("idle", true)
+        inst:AddTag("aquatic")
+        inst:AddComponent("soratwoface")
+        if not TheWorld.ismastersim then
+            return inst
+        end
+
+        inst:AddComponent("inspectable")
+        inst.components.inspectable:SetDescription(options.inspect or description)
+        inst:AddComponent("inventoryitem")
+        inst.components.inventoryitem.atlasname = atlas
+        inst.components.inventoryitem.imagename = name
+        inst:AddComponent("waterproofer")
+        inst.components.waterproofer:SetEffectiveness(1)
+        inst:AddComponent("equippable")
+        inst.components.equippable:SetOnEquip(options.equip or equip)
+        inst.components.equippable:SetOnUnequip(options.unequip or unequip)
+        inst.components.equippable.walkspeedmult = 1.25
+        inst.components.equippable.insulated = true
+        inst:AddComponent("weapon")
+        inst.components.weapon:SetDamage(17)
+        inst.components.weapon:SetRange(1)
+        inst:AddComponent("soraitem")
+        inst.components.soraitem:SetBind(true)
+        inst:AddComponent("soraitemcontrol")
+        inst.components.soraitemcontrol.tags = {"sora_yingyu"}
+        inst:AddComponent("insulator")
+        inst.components.insulator:SetInsulation(240)
+        inst:DoPeriodicTask(1, update_insulation)
+        return inst
+    end
+
+    SoraAPI.MakeItemSkinDefaultImage(name, atlas, name)
+    if options.register_skin then
+        local skin = SoraAPI.MakeItemSkin(name, name, {
+            name = display_name, atlas = atlas, image = name, build = name, bank = name,
+            checkfn = SoraAPI.SoraSkinCheckFn, checkclientfn = SoraAPI.SoraSkinCheckClientFn,
+            dontload = true,
+        })
+        skin.fn = fn
+        skin.is_skin = false
+        skin.assets = assets
+        return skin
+    end
+    return Prefab(name, fn, assets)
+end
+
+local butterfly = make_parasol("sora_dieyu", "蝶雨", "锦瑟无端五十弦，一弦一柱思华年.\n庄生晓梦迷蝴蝶，望帝春心托杜鹃.\n沧海月明珠有泪，蓝田日暖玉生烟.\n此情可待成追忆？只是当时已惘然.", {
+    equip = equip_butterfly, unequip = unequip_butterfly,
+})
+local butterfly_fx = Prefab("sora_dieyu_fx", fxfn, butterfly.assets)
+local prayer = make_parasol("sora_qiyu", "祈雨", "修理雨伞~修理雨伞~修理雨伞~", {
+    symbol = "sora_qiyu", hand_build = "sora_qiyu_hand", register_skin = true,
+})
+local cherry = make_parasol("sora_yingyu", "樱雨", "樱花落下的速度是5厘米", {
+    symbol = "sora_yingyu", inspect = [[跟我一起学"樱雨"]],
+})
+local bell = make_parasol("sora_lingyu", "铃雨", "雨落在花瓣上，两颗小星星也跟着轻轻摇。", {})
+local cat = make_parasol("sora_miaoyu", "喵雨", "两只爪子搭着伞沿，连雨天也要探头看看。", {})
+
+return prayer, cherry, butterfly, butterfly_fx, bell, cat

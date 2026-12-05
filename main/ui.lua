@@ -552,6 +552,19 @@ local function FixRebuildRecipes(self)
     end
 
     for k, recipe in pairs(self.SoraAllValidRecipes) do
+        local needs_unlocked_skin = recipe.unlocks_from_skin ~= nil
+        local has_unlocked_skin = false
+        if needs_unlocked_skin and self.owner.isplayer then
+            local prefabskins = PREFAB_SKINS[recipe.product]
+            if prefabskins ~= nil then
+                for _, skin in ipairs(prefabskins) do
+                    if TheInventory:CheckOwnership(skin) then
+                        has_unlocked_skin = true
+                        break
+                    end
+                end
+            end
+        end
 
         -- 直接内联 省去重复判断
         local is_build_tag_restricted = false
@@ -573,8 +586,12 @@ local function FixRebuildRecipes(self)
         if freecrafting then
             knows_recipe = true
         elseif not is_build_tag_restricted then
-            knows_recipe = HasRecipe(builder, recipe)
-            if not knows_recipe then
+            if needs_unlocked_skin then
+                knows_recipe = builder:KnowsRecipe(recipe)
+            else
+                knows_recipe = HasRecipe(builder, recipe)
+            end
+            if not knows_recipe and (not needs_unlocked_skin or has_unlocked_skin) then
                 if CanPrototypeRecipe(recipe.level, tech_trees_no_temp, cached_tech_trees) then
                     knows_recipe = true
                 else
@@ -598,7 +615,12 @@ local function FixRebuildRecipes(self)
 
         meta.limitedamount = craftinglimits[recipe.name]
 
-        if knows_recipe or CanPrototype or should_hint_recipe or recipe.force_hint or freecrafting then -- Knows enough to see it
+        meta.hide_due_to_missing_skin = nil
+        if needs_unlocked_skin and not has_unlocked_skin then
+            meta.hide_due_to_missing_skin = true
+            meta.can_build = false
+            meta.build_state = "hide"
+        elseif knows_recipe or CanPrototype or should_hint_recipe or recipe.force_hint or freecrafting then -- Knows enough to see it
             -- and (self.filter == nil or self.filter(recipe.name, builder, nil)) -- Has no filter or passes the filter in place
 
             if builder:IsBuildBuffered(recipe.name) and not is_build_tag_restricted then
