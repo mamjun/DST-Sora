@@ -299,6 +299,123 @@ local function ReFreshExp(inst)
     -- body
 end
 
+-- 每种普通经验各有日上限。先登记全部项目，没做过的项目也能在游玩日结转。
+local DEFAULT_DAILY_EXP = 80
+local DAILY_EXP_LIMITS = {
+    pick = DEFAULT_DAILY_EXP, chop = DEFAULT_DAILY_EXP, mine = DEFAULT_DAILY_EXP,
+    dig = DEFAULT_DAILY_EXP, net = DEFAULT_DAILY_EXP, fish = DEFAULT_DAILY_EXP,
+    make = DEFAULT_DAILY_EXP, build = DEFAULT_DAILY_EXP, deployitem = DEFAULT_DAILY_EXP,
+    repair = DEFAULT_DAILY_EXP, sorarepair = DEFAULT_DAILY_EXP,
+    cook = DEFAULT_DAILY_EXP, stewer = DEFAULT_DAILY_EXP, dryer = DEFAULT_DAILY_EXP,
+    harvestable = DEFAULT_DAILY_EXP, crop = DEFAULT_DAILY_EXP, crop_big = DEFAULT_DAILY_EXP,
+    attack = 50, kill = 50, till = 100, emote = 20, pour_water = 30, tendto = 30,
+}
+local EXP_RESERVE_PERCENT = { {0, 10}, {10, 30}, {30, 50}, {50, 70}, {70, 90} }
+local EXP_CARRY_DAYS = 10
+
+local function StartExpDay(source)
+    local range = EXP_RESERVE_PERCENT[source.tier]
+    source.reservePercent = math.random(range[1], range[2])
+    source.used = 0
+end
+
+local function NewExpSource(limit)
+    local source = { limit = limit, tier = 1, credits = {} }
+    StartExpDay(source)
+    return source
+end
+
+local function AvailableExpLimit(source)
+    return source.limit - math.floor(source.limit * source.reservePercent / 100)
+end
+
+local function NewDailyExp(day)
+    local daily = { day = day, active = false, sources = {} }
+    for code, limit in pairs(DAILY_EXP_LIMITS) do
+        daily.sources[code] = NewExpSource(limit)
+    end
+    return daily
+end
+
+local function AdvanceExpDay(inst, day)
+    local daily = inst.soradailyexp
+    if day == daily.day then
+        return
+    end
+    if day < daily.day then
+        inst.soradailyexp = NewDailyExp(day)
+        return
+    end
+
+    local elapsed = day - daily.day
+    for _, source in pairs(daily.sources) do
+        local limit = AvailableExpLimit(source)
+        local credits = source.credits
+        -- 队首先到期。来源日 D 的余额可用到 D+10 当天。
+        while credits[1] and day - credits[1].day > EXP_CARRY_DAYS do
+            table.remove(credits, 1)
+        end
+        -- 当天任一项目拿到基础经验，所有项目都能结转各自剩余的两成。
+        if daily.active and elapsed <= EXP_CARRY_DAYS then
+            local amount = math.floor((limit - source.used) / 5)
+            if amount > 0 then
+                credits[#credits + 1] = { day = daily.day, amount = amount }
+            end
+        end
+
+        -- 只看实际消耗的基础额度是否达到八成。
+        if limit > 0 and source.used * 5 >= limit * 4 then
+            source.tier = math.min(#EXP_RESERVE_PERCENT, source.tier + 1)
+        else
+            source.tier = math.max(1, source.tier - 1)
+        end
+        -- 两次结算之间跳过的整天都没有普通经验，每天再退一档。
+        source.tier = math.max(1, source.tier - (elapsed - 1))
+        StartExpDay(source)
+    end
+    daily.day = day
+    daily.active = false
+end
+
+local function GetDailyExp(inst, num, code, dmaxexp)
+    AdvanceExpDay(inst, TheWorld.state.cycles)
+    local daily = inst.soradailyexp
+    local source = daily.sources[code]
+    if not source then
+        source = NewExpSource(dmaxexp or DEFAULT_DAILY_EXP)
+        daily.sources[code] = source
+    elseif dmaxexp ~= nil then
+        source.limit = dmaxexp
+    end
+
+    local available = AvailableExpLimit(source) - source.used
+    local occupied = source.limit - available
+    -- 沿用原先的大额单笔检查，按该项目原始日上限判断。
+    if available <= 0 or occupied + num > source.limit * 5 then
+        return 0
+    end
+    local base = math.min(num, available)
+    source.used = source.used + base
+    daily.active = true
+    local credits = source.credits
+    if not credits[1] then
+        return base
+    end
+
+    -- 起算时有余额就整笔双倍，按基础经验从最早的来源日扣到零。
+    local remaining = base
+    while remaining > 0 and credits[1] do
+        local oldest = credits[1]
+        local spent = math.min(remaining, oldest.amount)
+        oldest.amount = oldest.amount - spent
+        remaining = remaining - spent
+        if oldest.amount == 0 then
+            table.remove(credits, 1)
+        end
+    end
+    return base * 2
+end
+
 local function GetExp(inst, num, code, dmaxexp, once)
     -- 获得经验  请勿公布
     if once then
@@ -307,36 +424,8 @@ local function GetExp(inst, num, code, dmaxexp, once)
         else
             num = 0
         end
-    else
-        local maxexp = dmaxexp or 80
-        local t = TheWorld.state.cycles
-        if (t ~= inst.soraday) then
-            local olddayexp = inst.soradayexp -- getexppatch
-            inst.soradayexp = {}
-            for k, v in pairs(olddayexp) do
-                if k and v and v >= (maxexp * 0.9) then
-                    inst.soradayexp[k] = math.random(maxexp * 0.6, maxexp * 0.8)
-                else
-                    inst.soradayexp[k] = math.random(0, maxexp * 0.2)
-                end
-            end
-            inst.soraday = t
-        end
-        if code then
-            if not inst.soradayexp[code] then
-                inst.soradayexp[code] = 0
-            end
-            if (inst.soradayexp[code] + num > maxexp) then
-                if (inst.soradayexp[code] + num > (maxexp * 5)) then
-                    num = 0
-                elseif (inst.soradayexp[code] > maxexp) then
-                    num = 1
-                else
-                    num = math.min(math.max(0, maxexp - inst.soradayexp[code]), num)
-                end
-            end
-            inst.soradayexp[code] = inst.soradayexp[code] + num
-        end
+    elseif code and num > 0 then
+        num = GetDailyExp(inst, num, code, dmaxexp)
     end
     if num == 0 then
         return
@@ -775,8 +864,8 @@ local master_postinit = function(inst)
     inst.customidleanim = "idle_wendy"
     -- MDZZ了
     inst.soraexpget = 0
-    inst.soraday = -100
-    inst.soradayexp = {}
+    inst.soradailyexp = NewDailyExp(TheWorld.state.cycles)
+    inst:WatchWorldState("cycles", AdvanceExpDay)
     inst.soraonceexp = {}
     inst.GetExp = GetExp
     inst.components.talker.ontalkfn = ontalk

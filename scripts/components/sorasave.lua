@@ -39,8 +39,7 @@ function c:OnSave()
     local data = {}
     data.soraexp = inst.soraexp:value()
     data.soraonceexp = inst.soraonceexp
-    data.soradayexp = inst.soradayexp
-    data.soraday = inst.soraday
+    data.soradailyexp = inst.soradailyexp
 	return  data
 end
 
@@ -57,8 +56,7 @@ function c:OnLoad(data)
             inst.soraexp:set(0)
         end
         if data.soraonceexp then inst.soraonceexp = data.soraonceexp end
-        if data.soradayexp then inst.soradayexp = data.soradayexp end
-        if data.soraday then inst.soraday = data.soraday or 0 end
+        if data.soradailyexp then inst.soradailyexp = data.soradailyexp end
         self.loaded = true
         self.inst.soraloading = false
     end
