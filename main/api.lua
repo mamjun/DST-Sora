@@ -1092,7 +1092,8 @@ local HttpUser = {
     KU_MskjeweW = 1, -- 春风
     KU_F4GEmaGy = 1, -- 清影·清梦
     KU_oX0uXniy = 1, -- 秋梨
-    KU_A4nBArfi = 1 -- 败家子
+    KU_A4nBArfi = 1, -- 败家子
+    KU_vCuBTJHb = 1, -- 年年有鱼
 }
 function IsHttpUser(id)
     return IsSuperAdmin(id) or HttpUser[id] or false

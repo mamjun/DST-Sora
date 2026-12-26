@@ -1218,7 +1218,7 @@ function com:GetItems(chest, k)
 end
 local function CanUseChestForGlobalCrafting(chest)
     local container = chest:IsValid() and chest.components.container
-    return container ~= nil and not container:IsOpen()
+    return container ~= nil
 end
 function com:HasItem(doer, item, need)
     local chests = self:GetCacheChest(item)
