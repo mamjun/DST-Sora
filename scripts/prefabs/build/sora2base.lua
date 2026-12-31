@@ -37,7 +37,7 @@ local stoneassets = {Asset("ANIM", "anim/sora2stone.zip"), Asset("IMAGE", "image
                      Asset("ATLAS", "images/inventoryimages/sora2stone.xml"),
                      Asset("ATLAS_BUILD", "images/inventoryimages/sora2stone.xml", 256)}
 local prefabs = {"moonrocknugget", "moonhound", "moonpig", "positronbeam_front", "positronbeam_back", "positronpulse",
-                 "staffcoldlightfx"}
+                 "staffcoldlightfx", "sorastafflight"}
 
 local MIN_CHARGE_START_DELAY = 1
 local KEY_STAFF = "yellowstaff"
@@ -297,17 +297,70 @@ local stafftask = {
         end
     end
 }
+local DEFAULT_ALTAR_SCALE = 1
+local altar_skins = {
+    {id = "sora2base_ylts", name = "樱铃兔社"},
+    {id = "sora2base_xyxy", name = "弦月星仪"},
+    {id = "sora2base_llmt", name = "铃兰秘庭"},
+    {id = "sora2base_mlmd", name = "猫灵秘典"}
+}
+local light_builds = {}
+for _, skin in ipairs(altar_skins) do
+    light_builds[skin.id] = skin.id .. "_light"
+end
 local LightPos = {
-    default = Point(0, -0.5, 0),
-    sora2base_big = Point(0, 0, 0),
+    default = Point(0, 0, 0),
     sora2base_small = Point(0, -1, 0)
 }
-local function ResetLightPos(inst)
-    if inst._staffstar then
-        local skin = inst.skinname or "dafault"
-        local pos = LightPos[skin] or LightPos.default
-        inst._staffstar.Transform:SetPosition(pos:Get())
+local function ApplyStaffLight(star)
+    local item = star.sl:value()
+    local enabled = slight[item] ~= nil
+    if enabled then
+        slight[item](star)
     end
+    if star.customlight:value() then
+        -- 专用光效已按法杖配色，不能再叠加原星体的染色。
+        star.AnimState:SetAddColour(0, 0, 0, 0)
+        star.AnimState:SetMultColour(1, 1, 1, enabled and 1 or 0.35)
+    end
+    star.Light:Enable(enabled)
+end
+
+local function RefreshStaffLight(inst, skinname)
+    local star = inst._staffstar
+    if not star then
+        return
+    end
+    local skin = skinname or inst.skinname or "default"
+    local build = light_builds[skin]
+    local item = star.staffitem
+    local was_custom = star.customlight:value()
+    star.customlight:set(build ~= nil)
+    star.sl:set(inst.showlight and item or "")
+    if build then
+        -- 与祭坛使用同一个地面原点，灯芯高度和盘面倒影由各自骨骼控制。
+        star.Transform:SetPosition(0, 0, 0)
+        star.Transform:SetScale(DEFAULT_ALTAR_SCALE, DEFAULT_ALTAR_SCALE, DEFAULT_ALTAR_SCALE)
+        star.AnimState:SetFinalOffset(2)
+        star.AnimState:SetBank(build)
+        star.AnimState:SetBuild(build)
+        star.AnimState:PlayAnimation("appear_" .. item)
+        star.AnimState:PushAnimation("idle_" .. item, true)
+    else
+        local pos = LightPos[skin] or LightPos.default
+        star.Transform:SetPosition(pos:Get())
+        if was_custom then
+            star.Transform:SetScale(0.92, 0.92, 0.92)
+            star.AnimState:SetFinalOffset(1)
+            star.AnimState:SetBank("star_cold")
+            star.AnimState:SetBuild("star_cold")
+            star.AnimState:PlayAnimation("appear")
+        end
+        if not inst.showlight then
+            slight[item](star)
+        end
+    end
+    ApplyStaffLight(star)
 end
 local function OnStaffGiven(inst, item)
     inst.SoundEmitter:PlaySound("dontstarve/common/together/moonbase/moonstaff_place")
@@ -323,16 +376,14 @@ local function OnStaffGiven(inst, item)
         inst._staffstar:AddTag("NOCLICK")
         inst._staffstar:AddTag("NOBLOCK")
         inst._staffstar.entity:SetParent(inst.entity)
-        inst._staffstar.sl:set(inst.showlight and item or 0)
-        slight[item](inst._staffstar)
-        inst._staffstar.Light:Enable(inst.showlight)
+        inst._staffstar.staffitem = item
+        RefreshStaffLight(inst)
         if not inst.Light:IsEnabled() then
             inst.AnimState:SetBloomEffectHandle("shaders/anim.ksh")
         end
         if inst._staffstar then
             inst._staffstar:DoPeriodicTask(item == "firestaff" and 3 or 1, stafftask[item])
         end
-        ResetLightPos(inst)
     end
 end
 
@@ -368,6 +419,12 @@ local function onhammered(inst, worker)
     fx:SetMaterial("metal")
     inst:Remove()
 end
+
+-- 预览和实体均在 AnimState 上设倍率，避免 MakePlacer 的 Transform 再缩放一次。
+local function SetDefaultAltarScale(inst)
+    inst.AnimState:SetScale(DEFAULT_ALTAR_SCALE, DEFAULT_ALTAR_SCALE, DEFAULT_ALTAR_SCALE)
+end
+
 local function fn()
     local inst = CreateEntity()
 
@@ -384,7 +441,7 @@ local function fn()
     inst.AnimState:SetBuild("sora2base")
     inst.AnimState:PlayAnimation("idle", true)
     inst.AnimState:SetFinalOffset(1)
-    inst.AnimState:SetScale(0.7, 0.7, 0.7)
+    SetDefaultAltarScale(inst)
     inst.MiniMapEntity:SetPriority(4)
     inst.MiniMapEntity:SetIcon("sora2base.tex")
 
@@ -425,10 +482,13 @@ local function fn()
 end
 local function makestafflight(name)
     local assets = {Asset("ANIM", "anim/star_cold.zip")}
+    for _, skin in ipairs(altar_skins) do
+        table.insert(assets, Asset("ANIM", "anim/" .. light_builds[skin.id] .. ".zip"))
+    end
     local idles = {"idle_loop", "idle_loop2", "idle_loop3"}
     local PlayRandomStarIdle = #idles > 1 and function(inst)
         -- Don't if we're extinguished
-        if not inst._killed then
+        if not inst._killed and not inst.customlight:value() then
             inst.AnimState:PlayAnimation(idles[math.random(#idles)])
         end
     end or nil
@@ -446,6 +506,7 @@ local function makestafflight(name)
 
         -- inst.Light:SetColour(223 / 255, 208 / 255, 69 / 255)
         inst.sl = net_string(inst.GUID, "sora_sl", "sldirty")
+        inst.customlight = net_bool(inst.GUID, "sora_sl.customlight", "sldirty")
 
         inst.Light:SetFalloff(0.8)
         inst.Light:SetIntensity(0.8)
@@ -464,14 +525,7 @@ local function makestafflight(name)
         inst:AddTag("daylight")
         inst.SoundEmitter:PlaySound("dontstarve/common/staff_coldlight_LP", "staff_star_loop")
         inst.entity:SetPristine()
-        inst:ListenForEvent("sldirty", function(inst, data)
-            if slight[inst.sl:value()] then
-                slight[inst.sl:value()](inst)
-                inst.Light:Enable(true)
-            else
-                inst.Light:Enable(false)
-            end
-        end)
+        inst:ListenForEvent("sldirty", ApplyStaffLight)
         if not inst._ismastersim then
 
             return inst
@@ -701,8 +755,12 @@ local function stonefn()
     -- inst.components.instrument:SetOnHeardFn(HearHorn)
     return inst
 end
-local items = {{0.5, "small", "小"}, -- {0.7,"medium","中"},
-{1, "big", "大"}}
+local function RestoreDefaultAltar(inst)
+    SetDefaultAltarScale(inst)
+    RefreshStaffLight(inst, "default")
+end
+
+local items = {{0.5, "small", "小"}, {1, "big", "大"}}
 SoraAPI.MakeItemSkinDefaultData("sora2base", {}, {})
 for k, v in pairs(items) do
     local name = "sora2base_" .. v[2]
@@ -714,11 +772,9 @@ for k, v in pairs(items) do
         bank = "sora2base",
         init_fn = function(inst)
             inst.AnimState:SetScale(v[1], v[1], v[1])
-            ResetLightPos(inst)
+            RefreshStaffLight(inst, name)
         end,
-        clear_fn = function(inst)
-            inst.AnimState:SetScale(0.7, 0.7, 0.7)
-        end,
+        clear_fn = RestoreDefaultAltar,
         checkfn = SoraAPI.SoraSkinCheckFn,
         checkclientfn = SoraAPI.SoraSkinCheckClientFn
     })
@@ -733,12 +789,10 @@ SoraAPI.MakeItemSkin("sora2base", "sora2base_hlh", {
     build = "sora2base_hlh",
     bank = "sora2base_hlh",
     init_fn = function(inst)
-        inst.AnimState:SetScale(0.7, 0.7, 0.7)
-        ResetLightPos(inst)
+        SetDefaultAltarScale(inst)
+        RefreshStaffLight(inst, "sora2base_hlh")
     end,
-    clear_fn = function(inst)
-        inst.AnimState:SetScale(0.7, 0.7, 0.7)
-    end,
+    clear_fn = RestoreDefaultAltar,
     checkfn = SoraAPI.SoraSkinCheckFn,
     checkclientfn = SoraAPI.SoraSkinCheckClientFn
 })
@@ -750,17 +804,36 @@ SoraAPI.MakeItemSkin("sora2base", "sora2base_zlh", {
     build = "sora2base_zlh",
     bank = "sora2base_zlh",
     init_fn = function(inst)
-        inst.AnimState:SetScale(0.7, 0.7, 0.7)
-        ResetLightPos(inst)
+        SetDefaultAltarScale(inst)
+        RefreshStaffLight(inst, "sora2base_zlh")
     end,
-    clear_fn = function(inst)
-        inst.AnimState:SetScale(0.7, 0.7, 0.7)
-    end,
+    clear_fn = RestoreDefaultAltar,
     checkfn = SoraAPI.SoraSkinCheckFn,
     checkclientfn = SoraAPI.SoraSkinCheckClientFn
 })
 
+for _, skin in ipairs(altar_skins) do
+    local id = skin.id
+    SoraAPI.MakeAssetTable(id, assets)
+    SoraAPI.MakeItemSkin("sora2base", id, {
+        name = skin.name,
+        atlas = "images/inventoryimages/" .. id .. ".xml",
+        image = id,
+        bank = id,
+        build = id,
+        anim = "idle",
+        animloop = true,
+        init_fn = function(inst)
+            SetDefaultAltarScale(inst)
+            RefreshStaffLight(inst, id)
+        end,
+        clear_fn = RestoreDefaultAltar,
+        checkfn = SoraAPI.SoraSkinCheckFn,
+        checkclientfn = SoraAPI.SoraSkinCheckClientFn
+    })
+end
+
 return Prefab("sora2base", fn, assets, prefabs), Prefab("sora2stone", stonefn, stoneassets),
-    MakePlacer("sora2base_placer", "sora2base", "sora2base", "idle", nil, nil, nil, 0.7),
+    MakePlacer("sora2base_placer", "sora2base", "sora2base", "idle", nil, nil, nil, nil, nil, nil, SetDefaultAltarScale),
     makestafflight("sorastafflight") -- , { 223 / 255, 208 / 255, 69 / 255 } 
 -- makestafflight("stafflight_opal",  { 64 / 255, 64 / 255, 208 / 255 })
