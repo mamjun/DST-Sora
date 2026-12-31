@@ -66,6 +66,8 @@ function com:Init()
         end
     elseif inventoryitem.canbepickedup then
         self:ChangToNoItem()
+    else
+        inventoryitem.cangoincontainer = false
     end
 end
 function com:CancelGiveTask()
@@ -79,6 +81,7 @@ function com:RestoreItemState()
     self.isitem = true
     local inst = self.inst
     inst.components.inventoryitem.canbepickedup = true
+    inst.components.inventoryitem.cangoincontainer = true
     if inst.components.container then
         inst.components.container:Close()
         inst.components.container.canbeopened = true
@@ -135,6 +138,7 @@ function com:ChangToItem(doer)
         self.givetask = nil
         if inst:IsValid() and self.isitem then
             inst.components.inventoryitem.canbepickedup = true
+            inst.components.inventoryitem.cangoincontainer = true
             if inst.components.container then
                 inst.components.container.canbeopened = true
             end
@@ -168,8 +172,9 @@ function com:ChangToNoItem(doer, pos)
     end
     self:CancelGiveTask()
     self.isitem = false
-    inst.components.inventoryitem:OnDropped()
     inst.components.inventoryitem.canbepickedup = false
+    inst.components.inventoryitem.cangoincontainer = false
+    inst.components.inventoryitem:OnDropped()
     if inst.components.container then
         inst.components.container:Close()
         inst.components.container.canbeopened = true
