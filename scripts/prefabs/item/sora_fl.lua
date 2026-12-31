@@ -104,7 +104,20 @@ local function fn()
     inst.components.pickable:SetUp("sora_flh_helper", 480 * 20)
     inst.components.pickable.max_cycles = 5
     inst.components.pickable.cycles_left = 5
-    inst.components.pickable.FinishGrowing = function () end
+    local pickable = inst.components.pickable
+    pickable.FinishGrowing = function() end
+    pickable.LongUpdate = function() end
+
+    -- 只在自然再生任务到期后放行，提前调用不改动原计时。
+    local oldRegen = pickable.Regen
+    pickable.Regen = function(self, ...)
+        local nexttime = self.task and self.task:NextTime()
+        if not nexttime or GetTime() < nexttime then
+            return
+        end
+        return oldRegen(self, ...)
+    end
+
     local oldPick = inst.components.pickable.Pick 
     inst.components.pickable.Pick = function(s,doer,...)
         if doer and doer:HasTag("sora") then
